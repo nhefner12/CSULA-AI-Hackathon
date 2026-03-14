@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --campus-navy: #0f172a;
+  --campus-gold: #eab308;
+  --campus-sage: #84cc16;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+}
