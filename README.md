@@ -35,17 +35,23 @@ pip install -r requirements.txt
 Create a `.env` in `backend/`:
 
 ```env
-DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/campusconnect
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/campusconnect
 OPENAI_API_KEY=sk-your-key
 EMBEDDING_MODEL=text-embedding-3-small
 LLM_MODEL=gpt-4o-mini
 ```
 
-Create the DB and run seed (requires Postgres and OpenAI key):
+**Postgres via Docker (recommended):** from the repo root, `docker compose up -d` starts Postgres, waits until it is healthy, then runs the **`db-seed`** service once to create tables and load stub data (no manual `seed.py` step). The Postgres image only runs `.sql`/`.sh` init files; it cannot run Python, so seeding is a separate container. Re-running compose skips seed if data already exists; set `FORCE_SEED=1` to wipe and reseed.
 
 ```bash
-# Create database first (e.g. createdb campusconnect)
-python scripts/seed.py
+docker compose up -d --build
+```
+
+**Local Postgres:** create the DB, then seed and run the API:
+
+```bash
+# createdb campusconnect   # if not using Docker
+cd backend && python scripts/seed.py
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 

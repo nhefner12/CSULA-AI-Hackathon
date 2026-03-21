@@ -6,11 +6,37 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+      # Created automatically on first init (no bind-mount needed). Use lowercase name in URLs.
       POSTGRES_DB: campusconnect
     ports:
       - "5432:5432"
     volumes:
       - campusconnect_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d campusconnect"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  # Postgres image only runs .sql/.sh init scripts — it cannot run Python. This service
+  # runs after the DB is ready so tables + stub data exist without a manual seed step.
+  db-seed:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.seed
+    container_name: campusconnect-db-seed
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/campusconnect
+      STUB_EMBEDDINGS: ${STUB_EMBEDDINGS:-1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      FORCE_SEED: ${FORCE_SEED:-0}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
   campusconnect_pgdata:

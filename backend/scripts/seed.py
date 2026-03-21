@@ -1,6 +1,7 @@
 """Seed database with mock clubs, events, projects, and sample users."""
 import asyncio
-import json
+import hashlib
+import math
 import os
 import sys
 from datetime import date, timedelta
@@ -8,9 +9,8 @@ from datetime import date, timedelta
 # Add parent to path so we can import from backend
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 # Import after path is set
@@ -21,7 +21,35 @@ from models.club import Club
 from models.event import Event
 from models.project import Project
 from models.community import Community
+from models.match import Match
 from services.embeddings import embed_text, embedding_to_json
+
+# Same dimension as text-embedding-3-small (used for cosine similarity in Discovery)
+EMBEDDING_DIM = 1536
+
+
+def deterministic_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
+    """Reproducible unit vector for offline stub seeding without OpenAI."""
+    seed_bytes = hashlib.sha256((text or "").encode()).digest()
+    seed = int.from_bytes(seed_bytes[:8], "big")
+    out = []
+    for _ in range(dim):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        out.append((seed / 0x7FFFFFFF) * 2.0 - 1.0)
+    norm = math.sqrt(sum(x * x for x in out)) or 1.0
+    return [x / norm for x in out]
+
+
+async def embed_for_seed(text: str) -> str | None:
+    """Use OpenAI embeddings when API key is set; otherwise deterministic stubs."""
+    force_stub = os.environ.get("STUB_EMBEDDINGS", "").lower() in ("1", "true", "yes")
+    if not force_stub and settings.openai_api_key and settings.openai_api_key.strip():
+        try:
+            emb = await embed_text(text)
+            return embedding_to_json(emb)
+        except Exception:
+            pass
+    return embedding_to_json(deterministic_embedding(text))
 
 
 async def seed():
@@ -30,8 +58,22 @@ async def seed():
         database_url = database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
 
     engine = create_async_engine(database_url, echo=False)
+    force = os.environ.get("FORCE_SEED", "").lower() in ("1", "true", "yes")
+
     async with engine.begin() as conn:
+        if force:
+            await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+
+    if not force:
+        async with engine.connect() as conn:
+            r = await conn.execute(select(func.count()).select_from(Club))
+            if r.scalar_one() > 0:
+                print(
+                    "Database already seeded; skipping. Set FORCE_SEED=1 to wipe and reseed."
+                )
+                await engine.dispose()
+                return
 
     async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
@@ -135,11 +177,7 @@ async def seed():
             session.add(club)
             await session.flush()
             text_to_embed = f"{c['name']} {c['description']} {c['category']}"
-            try:
-                emb = await embed_text(text_to_embed)
-                club.embedding = embedding_to_json(emb)
-            except Exception:
-                club.embedding = None
+            club.embedding = await embed_for_seed(text_to_embed)
         await session.commit()
 
         # Seed events with embeddings
@@ -154,11 +192,7 @@ async def seed():
             session.add(event)
             await session.flush()
             text_to_embed = f"{e['title']} {e['description']}"
-            try:
-                emb = await embed_text(text_to_embed)
-                event.embedding = embedding_to_json(emb)
-            except Exception:
-                event.embedding = None
+            event.embedding = await embed_for_seed(text_to_embed)
         await session.commit()
 
         # Seed projects (no owner for seed)
@@ -172,11 +206,7 @@ async def seed():
             session.add(proj)
             await session.flush()
             text_to_embed = f"{p['title']} {p['description']} {p['required_skills']}"
-            try:
-                emb = await embed_text(text_to_embed)
-                proj.embedding = embedding_to_json(emb)
-            except Exception:
-                proj.embedding = None
+            proj.embedding = await embed_for_seed(text_to_embed)
         await session.commit()
 
         # Seed 3 sample users (for collaborator matching and community builder demo)
@@ -244,20 +274,63 @@ async def seed():
             await session.flush()
             for tag, score in u["interests"]:
                 session.add(UserInterest(user_id=user.id, tag=tag, confidence_score=score))
-            try:
-                emb = await embed_text(u["profile_summary"])
-                session.add(
-                    UserEmbedding(
-                        user_id=user.id,
-                        profile_summary=u["profile_summary"],
-                        embedding=embedding_to_json(emb),
-                    )
+            emb_json = await embed_for_seed(u["profile_summary"])
+            session.add(
+                UserEmbedding(
+                    user_id=user.id,
+                    profile_summary=u["profile_summary"],
+                    embedding=emb_json,
                 )
-            except Exception:
-                pass
+            )
         await session.commit()
 
-    print("Seed complete: clubs, events, projects, and 3 sample users.")
+        # Example communities (schema + optional UI / future persistence)
+        for row in (
+            Community(name="AI + Healthcare Pod", topic="medical AI", created_by_agent_flag=1),
+            Community(name="Sports Analytics Lab", topic="sports analytics", created_by_agent_flag=0),
+            Community(name="Startup Founders Circle", topic="entrepreneurship", created_by_agent_flag=0),
+        ):
+            session.add(row)
+        await session.commit()
+
+        # Sample saved matches (API computes live matches too; this stubs persisted examples)
+        session.add_all(
+            [
+                Match(
+                    user_id=1,
+                    target_type="club",
+                    target_id=1,
+                    score=0.92,
+                    explanation="Strong alignment with ML and analytics interests.",
+                ),
+                Match(
+                    user_id=1,
+                    target_type="event",
+                    target_id=1,
+                    score=0.88,
+                    explanation="Hackathon fits your builder and hackathon goals.",
+                ),
+                Match(
+                    user_id=1,
+                    target_type="project",
+                    target_id=1,
+                    score=0.85,
+                    explanation="Basketball analytics project matches sports + ML interests.",
+                ),
+                Match(
+                    user_id=2,
+                    target_type="user",
+                    target_id=1,
+                    score=0.81,
+                    explanation="Overlapping entrepreneurship and data interests.",
+                ),
+            ]
+        )
+        await session.commit()
+
+    print(
+        "Seed complete: clubs, events, projects, 3 sample users, communities, and sample matches."
+    )
     await engine.dispose()
 
 
