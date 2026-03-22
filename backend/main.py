@@ -19,9 +19,16 @@ app = FastAPI(
     description="Agentic campus discovery platform (Gemini LLM + embeddings)",
     lifespan=lifespan,
 )
+# Browsers may send Origin as http://[::1]:3000 when localhost resolves to IPv6.
+_LOCAL_DEV_ORIGIN = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://[::1]:3000",
+    ],
+    allow_origin_regex=_LOCAL_DEV_ORIGIN,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
