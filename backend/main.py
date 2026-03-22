@@ -16,7 +16,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="CampusConnect AI",
-    description="Agentic campus discovery platform",
+    description="Agentic campus discovery platform (Gemini LLM + embeddings)",
     lifespan=lifespan,
 )
 app.add_middleware(

@@ -11,7 +11,7 @@ An **agentic campus discovery platform** that builds an interest graph for each 
 - **Frontend:** Next.js 14 + Tailwind
 - **Backend:** FastAPI
 - **Database:** Postgres (with embeddings stored as JSON for semantic matching)
-- **AI:** OpenAI-compatible LLM + embeddings
+- **AI:** Google Gemini (AI Studio) — LLM + `text-embedding-004` embeddings
 
 **Agents:**
 
@@ -32,25 +32,34 @@ python -m venv venv
 pip install -r requirements.txt
 ```
 
-Create a `.env` in `backend/`:
+Create a `.env` in `backend/` (copy from `backend/.env.example`). The backend reads **`DATABASE_URL`** and connects via SQLAlchemy (`models/database.py`).
+
+- **Postgres on your machine (e.g. Docker publishing port 5432):** use `localhost` in the URL (shown below).
+- **API running inside Docker Compose:** `DATABASE_URL` is set in the compose file to the hostname **`postgres`**; you do not need a local `.env` for that case.
 
 ```env
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/campusconnect
-OPENAI_API_KEY=sk-your-key
-EMBEDDING_MODEL=text-embedding-3-small
-LLM_MODEL=gpt-4o-mini
+GEMINI_API_KEY=your-key-from-ai-studio
+EMBEDDING_MODEL=models/text-embedding-004
+LLM_MODEL=gemini-2.0-flash
 ```
 
-**Postgres via Docker (recommended):** from the repo root, `docker compose up -d` starts Postgres, waits until it is healthy, then runs the **`db-seed`** service once to create tables and load stub data (no manual `seed.py` step). The Postgres image only runs `.sql`/`.sh` init files; it cannot run Python, so seeding is a separate container. Re-running compose skips seed if data already exists; set `FORCE_SEED=1` to wipe and reseed.
+Get a key at [Google AI Studio](https://aistudio.google.com/apikey). If you previously seeded with another embedding model, run `FORCE_SEED=1` (or clear the DB) so all vectors share the same dimension.
+
+**Postgres + seed + API in Docker:** from the repo root, `docker compose up -d --build` starts Postgres, runs **`db-seed`** (tables + stub data), then **`api`** (FastAPI on [http://localhost:8000](http://localhost:8000)). The Postgres image only runs `.sql`/`.sh` init files; Python seeding is the **`db-seed`** service. Re-running compose skips seed if data already exists; set `FORCE_SEED=1` to wipe and reseed.
+
+**Postgres in Docker, API on your machine:** start the stack without the API container, or run only `postgres` and `db-seed`, then:
 
 ```bash
-docker compose up -d --build
+cd backend
+python scripts/seed.py   # only if you did not use db-seed
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-**Local Postgres:** create the DB, then seed and run the API:
+**Local Postgres (no Docker):** create the DB, then seed and run the API:
 
 ```bash
-# createdb campusconnect   # if not using Docker
+# createdb campusconnect
 cd backend && python scripts/seed.py
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
@@ -82,7 +91,7 @@ backend/
   models/              # SQLAlchemy models (users, clubs, events, projects, matches, etc.)
   agents/              # Profile, Discovery, Matchmaking, Community Builder
   routes/              # onboarding, profile, recommendations
-  services/            # embeddings
+  services/            # Gemini client + embeddings helpers
   scripts/seed.py      # Mock data + embeddings
 frontend/
   app/                 # Next.js App Router

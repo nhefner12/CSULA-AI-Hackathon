@@ -3,9 +3,10 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/campusconnect"
-    openai_api_key: str = ""
-    embedding_model: str = "text-embedding-3-small"
-    llm_model: str = "gpt-4o-mini"
+    gemini_api_key: str = ""
+    # Gemini model IDs: https://ai.google.dev/gemini-api/docs/models
+    embedding_model: str = "models/text-embedding-004"
+    llm_model: str = "gemini-2.0-flash"
 
     class Config:
         env_file = ".env"

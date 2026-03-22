@@ -24,12 +24,12 @@ from models.community import Community
 from models.match import Match
 from services.embeddings import embed_text, embedding_to_json
 
-# Same dimension as text-embedding-3-small (used for cosine similarity in Discovery)
-EMBEDDING_DIM = 1536
+# Gemini text-embedding-004 output size (used for stub vectors + cosine in Discovery)
+EMBEDDING_DIM = 768
 
 
 def deterministic_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
-    """Reproducible unit vector for offline stub seeding without OpenAI."""
+    """Reproducible unit vector for offline stub seeding without calling the Gemini API."""
     seed_bytes = hashlib.sha256((text or "").encode()).digest()
     seed = int.from_bytes(seed_bytes[:8], "big")
     out = []
@@ -41,9 +41,9 @@ def deterministic_embedding(text: str, dim: int = EMBEDDING_DIM) -> list[float]:
 
 
 async def embed_for_seed(text: str) -> str | None:
-    """Use OpenAI embeddings when API key is set; otherwise deterministic stubs."""
+    """Use Gemini embeddings when API key is set; otherwise deterministic stubs."""
     force_stub = os.environ.get("STUB_EMBEDDINGS", "").lower() in ("1", "true", "yes")
-    if not force_stub and settings.openai_api_key and settings.openai_api_key.strip():
+    if not force_stub and settings.gemini_api_key and settings.gemini_api_key.strip():
         try:
             emb = await embed_text(text)
             return embedding_to_json(emb)

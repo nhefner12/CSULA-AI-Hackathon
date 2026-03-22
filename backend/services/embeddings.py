@@ -1,37 +1,13 @@
-"""OpenAI-compatible embedding service for semantic search."""
+"""Embedding helpers backed by Gemini; JSON storage + cosine similarity."""
 import json
 from typing import List
 
-from openai import AsyncOpenAI
-from config import settings
+from services.gemini_client import embed_text as gemini_embed_text
+from services.gemini_client import embed_texts as gemini_embed_texts
 
-
-client = AsyncOpenAI(api_key=settings.openai_api_key)
-
-
-async def embed_text(text: str) -> List[float]:
-    """Generate embedding for a single text. Returns list of floats."""
-    if not text or not text.strip():
-        return []
-    response = await client.embeddings.create(
-        model=settings.embedding_model,
-        input=text.strip()[:8000],
-    )
-    return response.data[0].embedding
-
-
-async def embed_texts(texts: List[str]) -> List[List[float]]:
-    """Generate embeddings for multiple texts."""
-    texts = [t.strip()[:8000] if t else "" for t in texts]
-    texts = [t or " " for t in texts]
-    if not texts:
-        return []
-    response = await client.embeddings.create(
-        model=settings.embedding_model,
-        input=texts,
-    )
-    sorted_data = sorted(response.data, key=lambda x: x.index)
-    return [d.embedding for d in sorted_data]
+# Re-export async embed functions used by agents and seed
+embed_text = gemini_embed_text
+embed_texts = gemini_embed_texts
 
 
 def embedding_to_json(embedding: List[float]) -> str:

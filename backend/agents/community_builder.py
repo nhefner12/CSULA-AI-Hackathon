@@ -1,15 +1,12 @@
 """Community Builder Agent: detect underserved interest cluster, suggest new micro-community."""
 import json
-from openai import AsyncOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config import settings
 from models.user import User, UserInterest
 from models.club import Club
 from schemas.recommendations import SuggestedCommunity
-
-client = AsyncOpenAI(api_key=settings.openai_api_key)
+from services.gemini_client import generate_text
 
 
 async def run_community_builder_agent(
@@ -65,13 +62,11 @@ async def run_community_builder_agent(
     try:
         prompt = f"""Niche topic: {niche_topic}. Members (names): {[u.name for u in member_users]}.
 Suggest a short club/group name (3-5 words) and 1-2 sentence launch text for forming this micro-community. Output JSON: {{"name": "...", "launch_text": "...", "reason": "one sentence why this niche matters"}}."""
-        r = await client.chat.completions.create(
-            model=settings.llm_model,
-            messages=[{"role": "user", "content": prompt}],
+        content = await generate_text(
+            prompt,
             temperature=0.5,
-            max_tokens=200,
-        )
-        content = r.choices[0].message.content or "{}"
+            max_output_tokens=200,
+        ) or "{}"
         if "```" in content:
             content = content.split("```")[1].replace("json", "").strip()
         data = json.loads(content)

@@ -1,16 +1,13 @@
 """Matchmaking Agent: profile + candidates -> ranked matches with explanations."""
-from openai import AsyncOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config import settings
 from models.user import User
 from models.club import Club
 from models.event import Event
 from models.project import Project
 from schemas.recommendations import MatchItem
-
-client = AsyncOpenAI(api_key=settings.openai_api_key)
+from services.gemini_client import generate_text
 
 
 async def run_matchmaking_agent(
@@ -94,12 +91,11 @@ async def _generate_explanation(user: User, item: MatchItem) -> str:
 Matched item: [{item.target_type}] {item.title}. Snippet: {item.snippet or ''}.
 In one sentence, explain why this match makes sense for the student. Be specific (e.g. mention interests). No preamble."""
     try:
-        r = await client.chat.completions.create(
-            model=settings.llm_model,
-            messages=[{"role": "user", "content": prompt}],
+        text = await generate_text(
+            prompt,
             temperature=0.3,
-            max_tokens=100,
+            max_output_tokens=100,
         )
-        return (r.choices[0].message.content or item.explanation).strip()
+        return text or item.explanation
     except Exception:
         return item.explanation

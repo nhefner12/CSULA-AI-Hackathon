@@ -1,14 +1,11 @@
 """Profile Agent: freeform onboarding input -> structured profile + embedding."""
 import json
-from openai import AsyncOpenAI
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config import settings
 from models.user import User, UserInterest, UserEmbedding
 from schemas.onboarding import OnboardingRequest, OnboardingResponse, ProfileResponse, InterestTag
 from services.embeddings import embed_text, embedding_to_json
-
-client = AsyncOpenAI(api_key=settings.openai_api_key)
+from services.gemini_client import generate_text
 
 PROFILE_SYSTEM = """You are a campus profile extraction agent. Given a student's freeform input from onboarding, output a JSON object with:
 - interests: list of objects, each with "tag" (normalized interest/skill, e.g. "machine learning", "Python", "sports analytics") and "confidence_score" (0.0 to 1.0)
@@ -30,22 +27,19 @@ Favorite topics: {body.favorite_topics or 'Not specified'}
 What they want to find: {body.what_they_want or 'Not specified'}
 """
     try:
-        response = await client.chat.completions.create(
-            model=settings.llm_model,
-            messages=[
-                {"role": "system", "content": PROFILE_SYSTEM},
-                {"role": "user", "content": raw.strip()},
-            ],
+        content = await generate_text(
+            raw.strip(),
+            system_instruction=PROFILE_SYSTEM,
             temperature=0.3,
+            max_output_tokens=2048,
         )
-        content = response.choices[0].message.content.strip()
         # Strip markdown code block if present
         if content.startswith("```"):
             content = content.split("```")[1]
             if content.startswith("json"):
                 content = content[4:]
         data = json.loads(content)
-    except Exception as e:
+    except Exception:
         # Fallback: use raw interests as single tag
         data = {
             "interests": [{"tag": t.strip(), "confidence_score": 0.8} for t in body.interests.split(",") if t.strip()][:15],

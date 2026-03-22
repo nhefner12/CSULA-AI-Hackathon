@@ -29,7 +29,7 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/campusconnect
       STUB_EMBEDDINGS: ${STUB_EMBEDDINGS:-1}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FORCE_SEED: ${FORCE_SEED:-0}
     volumes:
       - ./backend:/app
@@ -37,6 +37,28 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+
+  # FastAPI — connects to Postgres using the Docker network hostname `postgres`
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: campusconnect-api
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/campusconnect
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-models/text-embedding-004}
+      LLM_MODEL: ${LLM_MODEL:-gemini-2.0-flash}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-seed:
+        condition: service_completed_successfully
 
 volumes:
   campusconnect_pgdata:
